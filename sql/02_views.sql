@@ -43,7 +43,7 @@ WHERE f.category = 'security'
 GROUP BY f.feature
 HAVING COUNT(*) >= 30;
 
--- Problem 3: number of photos and views
+-- Additional question: number of photos and views
 CREATE OR REPLACE VIEW v_photos_views AS
 SELECT CASE
          WHEN p.photo_count IS NULL THEN '00'
@@ -64,7 +64,7 @@ LEFT JOIN (
 ) p ON p.listing_id = l.listing_id
 GROUP BY photo_group;
 
--- Problem 4: private owners and companies (apartments on sale)
+-- Problem 3: private owners and companies (apartments on sale)
 CREATE OR REPLACE VIEW v_seller_comparison AS
 SELECT a.seller_type,
        COUNT(*) AS ads,
@@ -78,3 +78,27 @@ LEFT JOIN (
     GROUP BY listing_id
 ) p ON p.listing_id = a.listing_id
 GROUP BY a.seller_type;
+
+-- Problem 4: apartments at least 20% cheaper per m2 than similar ones.
+-- Similar = same city, number of rooms and condition (at least 30 ads).
+CREATE OR REPLACE VIEW v_cheaper_than_similar AS
+SELECT listing_id, city, address, rooms, property_condition,
+       price_usd, area_m2,
+       ROUND(price_m2) AS price_m2,
+       ROUND(similar_avg) AS similar_avg_price_m2,
+       ROUND(100 * (1 - price_m2 / similar_avg)) AS percent_cheaper
+FROM (
+    SELECT a.listing_id, a.city, loc.address, a.rooms, d.property_condition,
+           a.price_usd, a.area_m2, a.price_m2,
+           AVG(a.price_m2) OVER w AS similar_avg,
+           COUNT(*) OVER w AS similar_ads
+    FROM v_apartment_sales a
+    JOIN property_details d ON d.listing_id = a.listing_id
+    JOIN listings l         ON l.listing_id = a.listing_id
+    JOIN locations loc      ON loc.location_id = l.location_id
+    WHERE a.rooms IS NOT NULL
+      AND d.property_condition IS NOT NULL
+    WINDOW w AS (PARTITION BY a.city, a.rooms, d.property_condition)
+) t
+WHERE similar_ads >= 30
+  AND price_m2 <= 0.8 * similar_avg;
